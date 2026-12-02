@@ -150,7 +150,22 @@ const run = async (): Promise<void> => {
       minutesLate: number | null;
     }> = [];
 
-    for (const date of workDatesSoFar) {
+    // Days the full seed already covers have their own sessions; cloning them again would duplicate classes.
+    const coveredDates = new Set(
+      (
+        await prisma.classSession.findMany({
+          where: { ...notGeneratedByThisScript, sessionDate: { in: weekDates } },
+          select: { sessionDate: true },
+          distinct: ['sessionDate'],
+        })
+      ).map((session) => toDateKey(session.sessionDate)),
+    );
+
+    // Some teachers have Saturday classes, so teaching days run Monday to Saturday.
+    const teachingDatesSoFar = weekDates.filter(
+      (date) => date.getTime() <= today.getTime() && date.getUTCDay() !== 0,
+    );
+    for (const date of teachingDatesSoFar.filter((day) => !coveredDates.has(toDateKey(day)))) {
       templates
         .filter((template) => template.sessionDate.getUTCDay() === date.getUTCDay())
         .forEach((template) => {

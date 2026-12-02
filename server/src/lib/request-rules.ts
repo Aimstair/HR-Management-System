@@ -7,13 +7,30 @@ export const RETIRED_REQUEST_TYPES: RequestType[] = ['WFH'];
 /** Teaching faculty cannot file these request types. */
 export const NON_TEACHING_ONLY_REQUEST_TYPES: RequestType[] = ['OVERTIME', 'UNDERTIME'];
 
-/** Leave types with a fixed length in calendar days, counted from (and including) the start date. */
+/** Leave types with a fixed length in working days (Mon-Fri), counted from (and including) the start date. */
 export const FIXED_DURATION_LEAVE_DAYS: Record<string, number> = {
   'Maternity Leave': 105,
   'Paternity Leave': 7,
 };
 
-const DAY_MS = 86_400_000;
+const isWorkingDay = (date: Date): boolean => date.getUTCDay() !== 0 && date.getUTCDay() !== 6;
+
+/**
+ * The end date of a leave that lasts `workingDays` working days from `start`, skipping
+ * weekends (mirrors addWorkingDays in src/lib/working-days.ts).
+ */
+const addWorkingDays = (start: Date, workingDays: number): Date => {
+  const date = new Date(start);
+  let remaining = workingDays - (isWorkingDay(date) ? 1 : 0);
+  while (remaining > 0) {
+    date.setUTCDate(date.getUTCDate() + 1);
+    if (isWorkingDay(date)) {
+      remaining -= 1;
+    }
+  }
+
+  return date;
+};
 
 const parseFormFields = (description: string | null | undefined): Record<string, unknown> => {
   if (!description || !description.trim().startsWith('{')) {
@@ -59,7 +76,7 @@ export const applyEmployeeRequestRules = (input: {
   const fields = parseFormFields(input.description);
   const weekdayOnlyKeys =
     input.type === 'LEAVE'
-      ? ['startDate']
+      ? ['startDate', 'endDate']
       : input.type === 'UNDERTIME'
         ? ['undertimeDate']
         : input.type === 'TIME_ADJUSTMENT'
@@ -67,11 +84,6 @@ export const applyEmployeeRequestRules = (input: {
           : [];
 
   const fixedDays = typeof fields.leaveType === 'string' ? FIXED_DURATION_LEAVE_DAYS[fields.leaveType] : undefined;
-  // Fixed-duration leaves run on calendar days, so only their start must be a weekday.
-  if (input.type === 'LEAVE' && !fixedDays) {
-    weekdayOnlyKeys.push('endDate');
-  }
-
   const weekendKey = weekdayOnlyKeys.find((key) => isWeekendDateKey(fields[key]));
   if (weekendKey) {
     throw new ApiError(400, 'Requests cannot be filed for a Saturday or Sunday');
@@ -80,7 +92,7 @@ export const applyEmployeeRequestRules = (input: {
   if (input.type === 'LEAVE' && fixedDays && input.leaveStartDate) {
     return {
       leaveStartDate: input.leaveStartDate,
-      leaveEndDate: new Date(input.leaveStartDate.getTime() + (fixedDays - 1) * DAY_MS),
+      leaveEndDate: addWorkingDays(input.leaveStartDate, fixedDays),
     };
   }
 

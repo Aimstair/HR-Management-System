@@ -1,5 +1,7 @@
 import type { EmployeeRequestFields, EmployeeRequestType } from '../shared/employeePortalTypes';
-import { EmployeeType } from '../../../types';
+import type { LeaveDayCoverage, LeaveDayInfo } from '../shared/employeePortalUtils';
+import { EmployeeType, RequestStatus } from '../../../types';
+import { addWorkingDays, countWorkingDays } from '../../../lib/working-days';
 
 export interface RequestTypeOption {
   value: EmployeeRequestType;
@@ -41,37 +43,27 @@ const ALL_REQUEST_TYPE_OPTIONS: RequestTypeOption[] = [
 /** Teaching faculty cannot file overtime or undertime (also enforced by the API). */
 const NON_TEACHING_ONLY_TYPES = new Set<EmployeeRequestType>(['overtime', 'undertime']);
 
+/**
+ * Adjustments are filed as attendance appeals from the Attendance screen, so the
+ * Requests screen only lists them and offers no File Request button for them.
+ */
+export const canFileFromRequestsScreen = (requestType: EmployeeRequestType): boolean =>
+  requestType !== 'attendance';
+
 export const getAvailableRequestTypeOptions = (employeeType: EmployeeType): RequestTypeOption[] => {
   return employeeType === EmployeeType.TEACHING
     ? ALL_REQUEST_TYPE_OPTIONS.filter((option) => !NON_TEACHING_ONLY_TYPES.has(option.value))
     : ALL_REQUEST_TYPE_OPTIONS;
 };
 
-/** Leave types with a fixed length in calendar days, counted from (and including) the start date. */
+/** Leave types with a fixed length in working days (Mon-Fri), counted from (and including) the start date. */
 export const FIXED_DURATION_LEAVE_DAYS: Record<string, number> = {
   'Maternity Leave': 105,
   'Paternity Leave': 7,
 };
 
-const addDaysToDateKey = (dateKey: string, days: number): string => {
-  const date = new Date(`${dateKey}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-};
-
 const getFixedLeaveDays = (values: EmployeeRequestFields): number | undefined =>
   FIXED_DURATION_LEAVE_DAYS[String(values.leaveType ?? '')];
-
-/**
- * Whether a date field may be set to a Saturday or Sunday. Overtime is the only request
- * that can fall on a rest day (it uses date-time fields); fixed-duration leaves run on
- * calendar days, so their computed end date may land on a weekend.
- */
-export const allowsWeekendDates = (
-  requestType: EmployeeRequestType,
-  fieldKey: string,
-  values: EmployeeRequestFields,
-): boolean => requestType === 'leave' && fieldKey === 'endDate' && Boolean(getFixedLeaveDays(values));
 
 /** Fields filled in automatically from other values, so the employee cannot edit them. */
 export const isDerivedField = (
@@ -110,7 +102,7 @@ export const applyRequestFieldRules = (
 
   if (fixedDays) {
     next.leaveCoverage = 'Whole Day';
-    next.endDate = startDate ? addDaysToDateKey(startDate, fixedDays - 1) : '';
+    next.endDate = startDate ? addWorkingDays(startDate, fixedDays) : '';
     return next;
   }
 
@@ -126,14 +118,89 @@ export const applyRequestFieldRules = (
   return next;
 };
 
-/** Explains a fixed-duration leave on the filing form. */
-export const describeFixedLeave = (values: EmployeeRequestFields): string | null => {
-  const fixedDays = getFixedLeaveDays(values);
-  if (!fixedDays) {
+/** Dates a new leave cannot start or end on: days fully covered by a filed or approved leave. */
+export const getUnavailableLeaveDates = (leaveDays: Map<string, LeaveDayInfo>): string[] =>
+  Array.from(leaveDays)
+    .filter(([, info]) => info.coverage === 'WHOLE')
+    .map(([dateKey]) => dateKey);
+
+export interface LeaveOverlap {
+  from: string; // YYYY-MM-DD
+  to: string; // YYYY-MM-DD
+  status: RequestStatus;
+  coverage: LeaveDayCoverage;
+}
+
+const nextWorkingDayKey = (dateKey: string): string => {
+  const date = new Date(`${dateKey}T00:00:00Z`);
+  do {
+    date.setUTCDate(date.getUTCDate() + 1);
+  } while (date.getUTCDay() === 0 || date.getUTCDay() === 6);
+  return date.toISOString().slice(0, 10);
+};
+
+/**
+ * Existing (filed or approved) leave inside the form's start-end range, grouped into
+ * runs of consecutive working days with the same status and coverage.
+ */
+export const findLeaveOverlaps = (
+  requestType: EmployeeRequestType,
+  values: EmployeeRequestFields,
+  leaveDays: Map<string, LeaveDayInfo>,
+): LeaveOverlap[] => {
+  const startDate = String(values.startDate ?? '');
+  const endDate = String(values.endDate ?? '') || startDate;
+  if (requestType !== 'leave' || !startDate) {
+    return [];
+  }
+
+  const overlaps: LeaveOverlap[] = [];
+  Array.from(leaveDays)
+    .filter(([dateKey]) => dateKey >= startDate && dateKey <= endDate)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .forEach(([dateKey, info]) => {
+      const last = overlaps[overlaps.length - 1];
+      if (
+        last &&
+        nextWorkingDayKey(last.to) === dateKey &&
+        last.status === info.status &&
+        last.coverage === info.coverage
+      ) {
+        last.to = dateKey;
+      } else {
+        overlaps.push({ from: dateKey, to: dateKey, status: info.status, coverage: info.coverage });
+      }
+    });
+
+  return overlaps;
+};
+
+/** Explains a leave's length on the filing form; weekends never count toward it. */
+export const describeLeaveDuration = (
+  requestType: EmployeeRequestType,
+  values: EmployeeRequestFields,
+): string | null => {
+  if (requestType !== 'leave') {
     return null;
   }
 
-  return `${values.leaveType} is fixed at ${fixedDays} calendar days from the start date; the end date is set automatically.`;
+  const fixedDays = getFixedLeaveDays(values);
+  if (fixedDays) {
+    return `${values.leaveType} is fixed at ${fixedDays} working days from the start date (weekends are not counted); the end date is set automatically.`;
+  }
+
+  const startDate = String(values.startDate ?? '');
+  const endDate = String(values.endDate ?? '');
+  if (!startDate || !endDate) {
+    return null;
+  }
+
+  if (String(values.leaveCoverage ?? '').startsWith('Half Day')) {
+    return 'This leave covers half a working day.';
+  }
+
+  const workingDays = countWorkingDays(startDate, endDate);
+  return `This leave covers ${workingDays} working day${workingDays === 1 ? '' : 's'}; weekends are not counted.`;
 };
 
 const TEACHING_ATTENDANCE_APPEAL_SCHEMA: RequestFieldDefinition[] = [

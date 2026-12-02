@@ -50,6 +50,9 @@ const AttendanceEditRequestDialog: React.FC<AttendanceEditRequestDialogProps> = 
   const [timeOut, setTimeOut] = React.useState('');
   const [reason, setReason] = React.useState('');
   const isTeachingAppeal = entry?.mode === 'TEACHING_SESSION';
+  // "HH:MM" strings compare correctly as text; the API rejects time out <= time in.
+  const timeRangeError =
+    !isTeachingAppeal && timeIn && timeOut && timeOut <= timeIn ? 'Time out must be after time in.' : null;
 
   React.useEffect(() => {
     if (!entry || !open) {
@@ -63,6 +66,10 @@ const AttendanceEditRequestDialog: React.FC<AttendanceEditRequestDialogProps> = 
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
+    if (timeRangeError) {
+      return;
+    }
+
     onSubmit({
       timeIn: isTeachingAppeal ? '' : timeIn,
       timeOut: isTeachingAppeal ? '' : timeOut,
@@ -105,6 +112,7 @@ const AttendanceEditRequestDialog: React.FC<AttendanceEditRequestDialogProps> = 
                   required
                 />
               </div>
+              {timeRangeError && <p className="text-sm text-destructive sm:col-span-2">{timeRangeError}</p>}
             </div>
           )}
 
@@ -123,7 +131,9 @@ const AttendanceEditRequestDialog: React.FC<AttendanceEditRequestDialogProps> = 
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit">Submit Request</Button>
+            <Button type="submit" disabled={Boolean(timeRangeError)}>
+              Submit Request
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>

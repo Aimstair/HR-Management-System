@@ -348,6 +348,13 @@ export interface AdminMemoRecord {
   status: 'Upcoming' | 'Sent';
   requiresAcknowledgement: boolean;
   acknowledgements: AdminMemoAcknowledge[];
+  /** Null for informational memos; campus HR only counts its own campus's employees. */
+  acknowledgementSummary: {
+    acknowledged: number;
+    total: number;
+    /** Each recipient's status when there are 20 or fewer, otherwise null. */
+    recipients: Array<{ id: string; name: string; position: string; avatarUrl?: string; acknowledgedAt: string | null }> | null;
+  } | null;
 }
 
 export interface AdminMemoListResponse {

@@ -23,6 +23,7 @@ import AddLeaveDialog from '../components/leave/AddLeaveDialog';
 import LeaveGraphsPanel from '../components/leave/LeaveGraphsPanel';
 import { useAuth } from '../../../../../context/AuthContext';
 import ViewModeHeaderToggle from '../components/common/ViewModeHeaderToggle';
+import { countWorkingDays } from '../../../../../lib/working-days';
 
 const defaultScope: ScopeFilterState = {
   mode: 'last30',
@@ -102,10 +103,9 @@ const LeaveReportPage: React.FC = () => {
     return requests.map((request) => {
       const startDate = request.leaveStartDate?.slice(0, 10) ?? request.createdAt.slice(0, 10);
       const endDate = request.leaveEndDate?.slice(0, 10) ?? startDate;
+      // Weekends are not counted toward a leave's length.
       const duration = request.leaveStartDate && request.leaveEndDate
-        ? `${Math.max(1, Math.ceil((
-            new Date(request.leaveEndDate).getTime() - new Date(request.leaveStartDate).getTime()
-          ) / (1000 * 60 * 60 * 24)))} day(s)`
+        ? `${countWorkingDays(request.leaveStartDate, request.leaveEndDate)} day(s)`
         : 'N/A';
 
       return {

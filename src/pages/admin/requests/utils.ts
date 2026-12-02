@@ -1,5 +1,6 @@
 import { RequestStatus } from '../../../types';
 import type { AdminRequestRecord, AdminRequestStatus, AdminRequestType } from '../../../lib/admin-api';
+import { countWorkingDays } from '../../../lib/working-days';
 import type { RequestCategory, RequestRecord, SortDirection, SortState } from './types';
 
 export const REQUEST_CATEGORY_MENU: Array<{ value: RequestCategory; label: string }> = [
@@ -231,6 +232,27 @@ const describeEmployeeFormFields = (description: string | null): string | null =
   }
 };
 
+/** Leave length in working days (weekends are not counted); half-day leaves count as 0.5. */
+const buildLeaveDurationLabel = (record: AdminRequestRecord): string | undefined => {
+  if (!record.leaveStartDate || !record.leaveEndDate) {
+    return undefined;
+  }
+
+  let coverage = '';
+  try {
+    coverage = String(JSON.parse(record.description ?? '{}')?.leaveCoverage ?? '');
+  } catch {
+    // Not an employee-portal form; treat it as whole days.
+  }
+
+  if (coverage.startsWith('Half Day')) {
+    return '0.5 day';
+  }
+
+  const days = countWorkingDays(record.leaveStartDate, record.leaveEndDate);
+  return `${days} day${days === 1 ? '' : 's'}`;
+};
+
 export const toRequestRecord = (record: AdminRequestRecord): RequestRecord | null => {
   const category = mapApiRequestTypeToCategory(record.type);
   if (!category) {
@@ -262,7 +284,7 @@ export const toRequestRecord = (record: AdminRequestRecord): RequestRecord | nul
       ? describeAttendanceAppeal(appeal)
       : describeEmployeeFormFields(record.description) ?? record.description ?? record.title,
     remarks: record.remarks ?? undefined,
-    duration: buildDurationLabel(scheduleFrom, scheduleTo),
+    duration: category === 'leave' ? buildLeaveDurationLabel(record) : buildDurationLabel(scheduleFrom, scheduleTo),
     scheduleFrom,
     scheduleTo,
     startDate: scheduleFrom ?? record.createdAt,

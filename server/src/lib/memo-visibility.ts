@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import type { Memo, Prisma } from '@prisma/client';
 import { prisma } from './prisma.js';
 import type { AuthTokenPayload } from '../types/auth.js';
 import { getScopedSchoolId } from './scope-filters.js';
@@ -20,6 +20,15 @@ export const getAdminMemoWhere = (auth: AuthTokenPayload): Prisma.MemoWhereInput
   };
 };
 
+/** Employees an HR account may count on a memo: campus HR only its own campus's employees. */
+export const getAdminEmployeeScope = (auth: AuthTokenPayload): Prisma.UserWhereInput => {
+  if (auth.role === 'ROLE_HEAD_HR') {
+    return {};
+  }
+
+  return { schoolId: getScopedSchoolId(auth) };
+};
+
 /**
  * Acknowledgements an HR account may see on a memo: campus HR only sees its own
  * campus's employees (relevant for organization-wide memos).
@@ -31,7 +40,7 @@ export const getAdminAcknowledgementWhere = (
     return {};
   }
 
-  return { employee: { schoolId: getScopedSchoolId(auth) } };
+  return { employee: getAdminEmployeeScope(auth) };
 };
 
 /**
@@ -88,4 +97,104 @@ export const getEmployeeMemoWhere = async (userId: string): Promise<Prisma.MemoW
   }
 
   return { OR: audiences };
+};
+
+type MemoAudienceFields = Pick<
+  Memo,
+  'memoId' | 'recipientEmployeeId' | 'scopeType' | 'campusId' | 'schoolId' | 'departmentId'
+>;
+
+/**
+ * Active employees a memo is addressed to: the inverse of getEmployeeMemoWhere above,
+ * so keep the two in sync.
+ */
+export const getMemoAudienceWhere = (memo: MemoAudienceFields): Prisma.UserWhereInput => {
+  const employees: Prisma.UserWhereInput = { role: 'ROLE_EMPLOYEE', isActive: true };
+
+  if (memo.recipientEmployeeId) {
+    return { ...employees, userId: memo.recipientEmployeeId };
+  }
+
+  if (memo.departmentId) {
+    return { ...employees, departmentId: memo.departmentId };
+  }
+
+  if (memo.schoolId) {
+    return {
+      ...employees,
+      OR: [
+        { departmentModel: { schoolId: memo.schoolId } },
+        { teachingAssignments: { some: { schoolId: memo.schoolId } } },
+      ],
+    };
+  }
+
+  if (memo.campusId) {
+    return { ...employees, schoolId: memo.campusId };
+  }
+
+  return memo.scopeType === 'GLOBAL' ? employees : { userId: { in: [] } };
+};
+
+/** Memos with at most this many recipients list each recipient's acknowledgement status for HR. */
+export const MEMO_RECIPIENT_LIST_LIMIT = 20;
+
+export interface MemoRecipientStatus {
+  id: string;
+  name: string;
+  position: string;
+  avatarUrl?: string;
+  acknowledgedAt: string | null;
+}
+
+/**
+ * "N of M acknowledged" for a memo: M is the memo's audience (narrowed by `scope`, e.g.
+ * campus HR's campus) and N is how many of them have acknowledged it. With
+ * `includeRecipients`, `recipients` lists everyone's status when M is at most
+ * MEMO_RECIPIENT_LIST_LIMIT and is null when M is larger.
+ */
+export const getMemoAcknowledgementSummary = async (
+  memo: MemoAudienceFields,
+  { scope = {}, includeRecipients = false }: { scope?: Prisma.UserWhereInput; includeRecipients?: boolean } = {},
+): Promise<{ acknowledged: number; total: number; recipients?: MemoRecipientStatus[] | null }> => {
+  const audience: Prisma.UserWhereInput = { AND: [getMemoAudienceWhere(memo), scope] };
+  const [total, acknowledged] = await Promise.all([
+    prisma.user.count({ where: audience }),
+    prisma.user.count({
+      where: { AND: [audience, { memoAcknowledgements: { some: { memoId: memo.memoId } } }] },
+    }),
+  ]);
+
+  if (!includeRecipients) {
+    return { acknowledged, total };
+  }
+
+  if (total > MEMO_RECIPIENT_LIST_LIMIT) {
+    return { acknowledged, total, recipients: null };
+  }
+
+  const recipients = await prisma.user.findMany({
+    where: audience,
+    orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+    select: {
+      userId: true,
+      firstName: true,
+      lastName: true,
+      position: true,
+      profileImage: true,
+      memoAcknowledgements: { where: { memoId: memo.memoId }, select: { acknowledgedAt: true } },
+    },
+  });
+
+  return {
+    acknowledged,
+    total,
+    recipients: recipients.map((recipient) => ({
+      id: recipient.userId,
+      name: `${recipient.firstName} ${recipient.lastName}`.trim(),
+      position: recipient.position ?? 'Unassigned',
+      avatarUrl: recipient.profileImage ?? undefined,
+      acknowledgedAt: recipient.memoAcknowledgements[0]?.acknowledgedAt.toISOString() ?? null,
+    })),
+  };
 };

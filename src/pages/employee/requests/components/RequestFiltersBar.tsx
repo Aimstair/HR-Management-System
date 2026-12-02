@@ -12,6 +12,7 @@ interface RequestFiltersBarProps {
   onMonthChange: (month: string) => void;
   onSearchChange: (value: string) => void;
   onOpenCreate: () => void;
+  canFileRequest: boolean;
   activeType: EmployeeRequestType;
   options: RequestTypeOption[];
   onChange: (nextType: EmployeeRequestType) => void;
@@ -23,6 +24,7 @@ const RequestFiltersBar: React.FC<RequestFiltersBarProps> = ({
   onMonthChange,
   onSearchChange,
   onOpenCreate,
+  canFileRequest,
   activeType,
   options,
   onChange
@@ -48,7 +50,7 @@ const RequestFiltersBar: React.FC<RequestFiltersBarProps> = ({
       </div>
         <RequestTypeMenu activeType={activeType} options={options} onChange={onChange} />
 
-      <Button onClick={onOpenCreate}>File Request</Button>
+      {canFileRequest && <Button onClick={onOpenCreate}>File Request</Button>}
     </div>
   );
 };

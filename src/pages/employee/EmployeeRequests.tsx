@@ -8,15 +8,20 @@ import RequestFiltersBar from './requests/components/RequestFiltersBar';
 import RequestFilingDialog from './requests/components/RequestFilingDialog';
 import RequestListPanel from './requests/components/RequestListPanel';
 import RequestStatsCards from './requests/components/RequestStatsCards';
-import { getAvailableRequestTypeOptions, getRequestTypeLabel } from './requests/requestConfig';
+import {
+  canFileFromRequestsScreen,
+  getAvailableRequestTypeOptions,
+  getRequestTypeLabel,
+} from './requests/requestConfig';
 import { useEmployeePortal } from './shared/EmployeePortalProvider';
 import { useAuth } from '../../context/AuthContext';
-import { EmployeeType } from '../../types';
+import { EmployeeType, RequestStatus } from '../../types';
 import type { EmployeeRequestType } from './shared/employeePortalTypes';
 import {
   filterRequestsByMonthAndType,
   filterRequestsBySearch,
   getCurrentMonthKey,
+  getLeaveDays,
   getRequestStats,
 } from './shared/employeePortalUtils';
 
@@ -53,6 +58,12 @@ const EmployeeRequests: React.FC = () => {
       setActiveType(requestTypeOptions[0]?.value ?? 'attendance');
     }
   }, [activeType, requestTypeOptions]);
+
+  // Filed (pending) and approved leave; the leave form blocks these days and flags overlaps.
+  const existingLeaveDays = React.useMemo(
+    () => getLeaveDays(requests, [RequestStatus.PENDING, RequestStatus.APPROVED]),
+    [requests],
+  );
 
   const scopedRequests = React.useMemo(() => {
     return filterRequestsByMonthAndType(requests, selectedMonth, activeType).sort(
@@ -98,6 +109,7 @@ const EmployeeRequests: React.FC = () => {
         onMonthChange={setSelectedMonth}
         onSearchChange={setSearch}
         onOpenCreate={() => setIsFilingOpen(true)}
+        canFileRequest={canFileFromRequestsScreen(activeType)}
         activeType={activeType} 
         options={requestTypeOptions} 
         onChange={setActiveType}
@@ -108,9 +120,10 @@ const EmployeeRequests: React.FC = () => {
       </Card>
 
       <RequestFilingDialog
-        open={isFilingOpen}
+        open={isFilingOpen && canFileFromRequestsScreen(activeType)}
         requestType={activeType}
         employeeType={employeeType}
+        existingLeaveDays={existingLeaveDays}
         onClose={() => setIsFilingOpen(false)}
         onSubmit={handleSubmitRequest}
       />

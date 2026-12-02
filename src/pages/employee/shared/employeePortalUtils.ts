@@ -174,6 +174,68 @@ export const getTeachingAttendanceSessionStats = (
   );
 };
 
+/** Which part of a working day an approved leave covers. */
+export type LeaveDayCoverage = 'WHOLE' | 'AM' | 'PM';
+
+export interface LeaveDayInfo {
+  coverage: LeaveDayCoverage;
+  /** APPROVED when any leave on the day is approved, otherwise PENDING. */
+  status: RequestStatus;
+}
+
+/**
+ * Working days ("YYYY-MM-DD") covered by the employee's leaves with one of `statuses`.
+ * Weekends are skipped because they never count toward a leave.
+ */
+export const getLeaveDays = (
+  requests: EmployeeRequestRecord[],
+  statuses: RequestStatus[],
+): Map<string, LeaveDayInfo> => {
+  const leaveDays = new Map<string, LeaveDayInfo>();
+
+  requests
+    .filter((request) => request.type === 'leave' && statuses.includes(request.status))
+    .forEach((request) => {
+      const startKey = String(request.fields.startDate || request.scheduleFrom || '').slice(0, 10);
+      const endKey = String(request.fields.endDate || request.scheduleTo || startKey).slice(0, 10);
+      const date = new Date(`${startKey}T00:00:00Z`);
+      const end = new Date(`${endKey}T00:00:00Z`);
+      if (Number.isNaN(date.getTime()) || Number.isNaN(end.getTime())) {
+        return;
+      }
+
+      const coverageLabel = String(request.fields.leaveCoverage ?? '');
+      const coverage: LeaveDayCoverage = coverageLabel === 'Half Day (AM)'
+        ? 'AM'
+        : coverageLabel === 'Half Day (PM)'
+          ? 'PM'
+          : 'WHOLE';
+
+      for (; date <= end; date.setUTCDate(date.getUTCDate() + 1)) {
+        const day = date.getUTCDay();
+        if (day === 0 || day === 6) {
+          continue;
+        }
+
+        const dateKey = date.toISOString().slice(0, 10);
+        const existing = leaveDays.get(dateKey);
+        leaveDays.set(dateKey, {
+          // Two half-day leaves on the same date cover the whole day.
+          coverage: existing && existing.coverage !== coverage ? 'WHOLE' : coverage,
+          status: existing?.status === RequestStatus.APPROVED ? RequestStatus.APPROVED : request.status,
+        });
+      }
+    });
+
+  return leaveDays;
+};
+
+/** Working days covered by approved leave, for showing sessions as On Leave. */
+export const getApprovedLeaveDays = (requests: EmployeeRequestRecord[]): Map<string, LeaveDayCoverage> =>
+  new Map(
+    Array.from(getLeaveDays(requests, [RequestStatus.APPROVED]), ([dateKey, info]) => [dateKey, info.coverage]),
+  );
+
 export const filterRequestsByMonthAndType = (
   requests: EmployeeRequestRecord[],
   monthKey: string,

@@ -20,12 +20,19 @@ interface MemoDetailDialogProps {
   onClose: () => void;
   onAcknowledge?: (memoId: string) => void;
   currentUserId?: string;
+  /** HR only: shows the "Acknowledged By" section for memos that need acknowledgement. */
+  showAcknowledgementList?: boolean;
 }
 
 const initials = (name: string): string => {
   const parts = name.split(' ').filter(Boolean);
   return `${parts[0]?.[0] || ''}${parts[1]?.[0] || ''}`.toUpperCase();
 };
+
+/** Centered note inside the fixed-height acknowledgement box. */
+const AcknowledgementNote: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <p className="flex h-full items-center justify-center px-4 text-center text-xs text-muted-foreground">{children}</p>
+);
 
 const isImageAttachment = (url: string): boolean => {
   return /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(url);
@@ -42,13 +49,21 @@ const attachmentLabel = (url: string): string => {
   }
 };
 
-const MemoDetailDialog: React.FC<MemoDetailDialogProps> = ({ open, memo, onClose, onAcknowledge, currentUserId }) => {
+const MemoDetailDialog: React.FC<MemoDetailDialogProps> = ({
+  open,
+  memo,
+  onClose,
+  onAcknowledge,
+  currentUserId,
+  showAcknowledgementList = false,
+}) => {
   if (!memo) {
     return null;
   }
 
   const requiresAcknowledgement = memoRequiresAcknowledgement(memo);
   const hasAcknowledged = currentUserId ? memo.acknowledgements?.some((a) => a.employeeId === currentUserId) : false;
+  const summary = memo.acknowledgementSummary;
 
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => (!nextOpen ? onClose() : undefined)}>
@@ -133,38 +148,61 @@ const MemoDetailDialog: React.FC<MemoDetailDialogProps> = ({ open, memo, onClose
               </div>
             </div>
 
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <p className="font-medium">Acknowledged By</p>
-                {requiresAcknowledgement && memo.acknowledgements.length > 0 ? (
-                  <span className="text-xs text-muted-foreground">{memo.acknowledgements.length} acknowledged</span>
-                ) : null}
-              </div>
-              {/* Fixed-height, scrollable list so long acknowledgement lists don't stretch the modal. */}
-              <div className="mt-2 max-h-64 space-y-2 overflow-y-auto rounded-md pr-1">
-                {!requiresAcknowledgement ? (
-                  <p className="text-xs text-muted-foreground">
-                    This is an informational memo ({memo.memoType}); no acknowledgement is needed.
-                  </p>
-                ) : memo.acknowledgements.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">No acknowledgements yet.</p>
-                ) : memo.acknowledgements.map((acknowledgement) => (
-                  <div key={acknowledgement.id} className="flex items-center justify-between rounded-md border p-2">
-                    <div className="flex items-center gap-3">
-                      <Avatar>
-                        <AvatarImage src={acknowledgement.avatarUrl} alt={acknowledgement.name} />
-                        <AvatarFallback>{initials(acknowledgement.name)}</AvatarFallback>
-                      </Avatar>
-                      <div>
-                        <p className="font-medium leading-tight">{acknowledgement.name}</p>
-                        <p className="text-xs text-muted-foreground">{acknowledgement.position}</p>
-                      </div>
+            {showAcknowledgementList && requiresAcknowledgement ? (
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-medium">Acknowledged By:</p>
+                  {summary ? (
+                    <span className="text-xs text-muted-foreground">
+                      <span className="font-semibold text-foreground">{summary.acknowledged}</span> of {summary.total}{' '}
+                      acknowledged
+                    </span>
+                  ) : null}
+                </div>
+
+                {/* Fixed height whatever the content, so the dialog does not jump between memos. */}
+                <div className="mt-2 h-64 overflow-y-auto rounded-md border p-2">
+                  {!summary ? (
+                    <AcknowledgementNote>{memo.acknowledgements.length} acknowledged</AcknowledgementNote>
+                  ) : !summary.recipients ? (
+                    <AcknowledgementNote>
+                      Names are listed for memos sent to 20 employees or fewer. This memo was sent to {summary.total}.
+                    </AcknowledgementNote>
+                  ) : summary.recipients.length === 0 ? (
+                    <AcknowledgementNote>No employees are currently in this memo's recipients.</AcknowledgementNote>
+                  ) : (
+                    <div className="space-y-2">
+                      {summary.recipients.map((recipient) => (
+                        <div key={recipient.id} className="flex items-center justify-between gap-3 rounded-md border p-2">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <Avatar>
+                              <AvatarImage src={recipient.avatarUrl} alt={recipient.name} />
+                              <AvatarFallback>{initials(recipient.name)}</AvatarFallback>
+                            </Avatar>
+                            <div className="min-w-0">
+                              <p className="truncate font-medium leading-tight">{recipient.name}</p>
+                              <p className="truncate text-xs text-muted-foreground">{recipient.position}</p>
+                            </div>
+                          </div>
+                          {recipient.acknowledgedAt ? (
+                            <div className="shrink-0 text-right">
+                              <Badge variant="outline" className="border-emerald-300 bg-emerald-100 text-emerald-900">
+                                Acknowledged
+                              </Badge>
+                              <p className="mt-0.5 text-[11px] text-muted-foreground">{formatDateTime(recipient.acknowledgedAt)}</p>
+                            </div>
+                          ) : (
+                            <Badge variant="outline" className="shrink-0 border-slate-300 bg-slate-100 text-slate-700">
+                              Not yet
+                            </Badge>
+                          )}
+                        </div>
+                      ))}
                     </div>
-                    <p className="text-xs text-muted-foreground">{formatDateTime(acknowledgement.acknowledgedAt)}</p>
-                  </div>
-                ))}
+                  )}
+                </div>
               </div>
-            </div>
+            ) : null}
           </div>
         </ScrollArea>
       </DialogContent>

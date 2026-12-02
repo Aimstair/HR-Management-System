@@ -24,9 +24,10 @@ import type {
   EmployeeRequestType,
 } from '../../shared/employeePortalTypes';
 import {
-  allowsWeekendDates,
   applyRequestFieldRules,
-  describeFixedLeave,
+  describeLeaveDuration,
+  findLeaveOverlaps,
+  getUnavailableLeaveDates,
   getMinimumDate,
   getRequestFormSchema,
   isDerivedField,
@@ -34,12 +35,15 @@ import {
   getRequestTypeLabel,
 } from '../requestConfig';
 import RequestDatePicker from './RequestDatePicker';
-import { EmployeeType } from '../../../../types';
+import { EmployeeType, RequestStatus } from '../../../../types';
+import { formatDateLabel, type LeaveDayInfo } from '../../shared/employeePortalUtils';
 
 interface RequestFilingDialogProps {
   open: boolean;
   requestType: EmployeeRequestType;
   employeeType: EmployeeType;
+  /** Days the employee already has filed or approved leave on. */
+  existingLeaveDays: Map<string, LeaveDayInfo>;
   onClose: () => void;
   onSubmit: (fields: EmployeeRequestFields) => void;
 }
@@ -71,9 +75,14 @@ const RequestFilingDialog: React.FC<RequestFilingDialogProps> = ({
   open,
   requestType,
   employeeType,
+  existingLeaveDays,
   onClose,
   onSubmit,
 }) => {
+  const unavailableLeaveDates = React.useMemo(
+    () => getUnavailableLeaveDates(existingLeaveDays),
+    [existingLeaveDays],
+  );
   const schema = React.useMemo(
     () => getRequestFormSchema(requestType, employeeType),
     [requestType, employeeType],
@@ -89,6 +98,8 @@ const RequestFilingDialog: React.FC<RequestFilingDialogProps> = ({
     setValues(createInitialValues(requestType, employeeType));
     setValidationError('');
   }, [open, requestType, employeeType]);
+
+  const leaveOverlaps = findLeaveOverlaps(requestType, values, existingLeaveDays);
 
   const updateValue = (key: string, value: EmployeeRequestFields[string]): void => {
     setValues((current) => applyRequestFieldRules(requestType, { ...current, [key]: value }));
@@ -106,7 +117,7 @@ const RequestFilingDialog: React.FC<RequestFilingDialogProps> = ({
         return false;
       }
       const day = new Date(`${String(values[field.key])}T00:00:00`).getDay();
-      return (day === 0 || day === 6) && !allowsWeekendDates(requestType, field.key, values);
+      return day === 0 || day === 6;
     });
     if (weekendField) {
       setValidationError(`${weekendField.label} cannot be a Saturday or Sunday.`);
@@ -137,8 +148,8 @@ const RequestFilingDialog: React.FC<RequestFilingDialogProps> = ({
           id={field.key}
           value={value}
           onChange={(next) => updateValue(field.key, next)}
-          allowWeekends={allowsWeekendDates(requestType, field.key, values)}
           minDate={getMinimumDate(field.key, values)}
+          onLeaveDates={requestType === 'leave' ? unavailableLeaveDates : undefined}
           disabled={isDerived}
           placeholder={isDerived ? 'Set automatically' : undefined}
         />
@@ -227,9 +238,26 @@ const RequestFilingDialog: React.FC<RequestFilingDialogProps> = ({
               ))}
             </div>
 
-            {describeFixedLeave(values) ? (
+            {leaveOverlaps.length > 0 ? (
+              <div className="rounded-sm border border-violet-200 bg-violet-50 p-2 text-xs text-violet-900">
+                <p className="font-medium">You already have leave within these dates:</p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                  {leaveOverlaps.map((overlap) => (
+                    <li key={overlap.from}>
+                      {overlap.from === overlap.to
+                        ? formatDateLabel(overlap.from)
+                        : `${formatDateLabel(overlap.from)} – ${formatDateLabel(overlap.to)}`}
+                      {' '}({overlap.status === RequestStatus.APPROVED ? 'approved' : 'filed, pending approval'}
+                      {overlap.coverage === 'WHOLE' ? '' : `, half day ${overlap.coverage}`})
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            {describeLeaveDuration(requestType, values) ? (
               <p className="rounded-sm border border-sky-200 bg-sky-50 p-2 text-xs text-sky-900">
-                {describeFixedLeave(values)}
+                {describeLeaveDuration(requestType, values)}
               </p>
             ) : null}
 

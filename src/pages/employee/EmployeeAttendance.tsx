@@ -17,6 +17,7 @@ import { EmployeeType } from '../../types';
 import type { EmployeeAttendanceEntry } from './shared/employeePortalTypes';
 import {
   filterAttendanceByMonth,
+  getApprovedLeaveDays,
   getAttendanceStats,
   getCurrentMonthKey,
   getTeachingAttendanceSessionStats,
@@ -24,11 +25,13 @@ import {
 
 const EmployeeAttendance: React.FC = () => {
   const { user } = useAuth();
-  const { attendanceEntries, submitAttendanceEditRequest } = useEmployeePortal();
+  const { attendanceEntries, requests, submitAttendanceEditRequest } = useEmployeePortal();
   const [selectedMonth, setSelectedMonth] = React.useState<string>(getCurrentMonthKey());
   const [selectedEntry, setSelectedEntry] = React.useState<EmployeeAttendanceEntry | null>(null);
   const employeeType = user?.employeeType ?? EmployeeType.NON_TEACHING;
   const isTeaching = employeeType === EmployeeType.TEACHING;
+
+  const leaveDays = React.useMemo(() => getApprovedLeaveDays(requests), [requests]);
 
   const monthEntries = React.useMemo(() => {
     return filterAttendanceByMonth(attendanceEntries, selectedMonth);
@@ -119,6 +122,7 @@ const EmployeeAttendance: React.FC = () => {
           <AttendanceEntriesTable
             employeeType={employeeType}
             entries={visibleEntries}
+            leaveDays={leaveDays}
             onDailyEditRequest={setSelectedEntry}
             onTeachingAppeal={setSelectedEntry}
           />

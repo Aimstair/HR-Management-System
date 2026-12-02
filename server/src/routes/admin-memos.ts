@@ -6,8 +6,13 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { requireAuth, requireRoles } from '../middleware/auth.js';
 import { ApiError } from '../middleware/error.js';
-import type { AppRole } from '../types/auth.js';
-import { getAdminAcknowledgementWhere, getAdminMemoWhere } from '../lib/memo-visibility.js';
+import type { AppRole, AuthTokenPayload } from '../types/auth.js';
+import {
+  getAdminAcknowledgementWhere,
+  getAdminEmployeeScope,
+  getAdminMemoWhere,
+  getMemoAcknowledgementSummary,
+} from '../lib/memo-visibility.js';
 import { memoRequiresAcknowledgement } from '../lib/memo-rules.js';
 
 export const adminMemosRouter = Router();
@@ -198,6 +203,17 @@ const normalizeMemoRow = (row: any) => {
   };
 };
 
+/** Memo rows for the HR portal, with "N of M acknowledged" scoped to the HR account. */
+const toMemoResponses = (rows: any[], auth: AuthTokenPayload) =>
+  Promise.all(
+    rows.map(async (row) => ({
+      ...normalizeMemoRow(row),
+      acknowledgementSummary: memoRequiresAcknowledgement(row.memoType || 'Internal Memo')
+        ? await getMemoAcknowledgementSummary(row, { scope: getAdminEmployeeScope(auth), includeRecipients: true })
+        : null,
+    })),
+  );
+
 adminMemosRouter.post(
   '/memos/attachments',
   requireAuth,
@@ -271,7 +287,7 @@ adminMemosRouter.get(
       });
 
       res.json({
-        memos: rows.map(normalizeMemoRow),
+        memos: await toMemoResponses(rows, req.auth!),
       });
     } catch (error) {
       next(error);
@@ -328,7 +344,7 @@ adminMemosRouter.post(
         });
 
         res.json({
-          memos: [normalizeMemoRow(memo)],
+          memos: await toMemoResponses([memo], req.auth!),
         });
         return;
       }
@@ -372,7 +388,7 @@ adminMemosRouter.post(
         );
 
         res.json({
-          memos: created.map(normalizeMemoRow),
+          memos: await toMemoResponses(created, req.auth!),
         });
         return;
       }
@@ -422,7 +438,7 @@ adminMemosRouter.post(
         );
 
         res.json({
-          memos: created.map(normalizeMemoRow),
+          memos: await toMemoResponses(created, req.auth!),
         });
         return;
       }
@@ -474,7 +490,7 @@ adminMemosRouter.post(
         );
 
         res.json({
-          memos: created.map(normalizeMemoRow),
+          memos: await toMemoResponses(created, req.auth!),
         });
         return;
       }
@@ -532,7 +548,7 @@ adminMemosRouter.post(
       );
 
       res.json({
-        memos: created.map(normalizeMemoRow),
+        memos: await toMemoResponses(created, req.auth!),
       });
     } catch (error) {
       next(error);

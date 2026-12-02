@@ -8,6 +8,9 @@ const NEXT_DATE = new Date(Date.UTC(NOW.getUTCFullYear(), NOW.getUTCMonth(), NOW
 const DAY_MS = 24 * 60 * 60 * 1000;
 const addDaysUtc = (date: Date, days: number): Date => new Date(date.getTime() + days * DAY_MS);
 const addHoursUtc = (date: Date, hours: number): Date => new Date(date.getTime() + hours * 60 * 60 * 1000);
+/** A real instant for a local wall-clock time on the given (UTC-midnight) date. */
+const localTimeOn = (date: Date, hours: number, minutes = 0): Date =>
+  new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), hours, minutes);
 const CURRENT_WEEK_START = new Date(
   Date.UTC(
     NOW.getUTCFullYear(),
@@ -40,6 +43,80 @@ const GENERATED_ATTENDANCE_PREFIX = 'NTATT-GEN-';
 const GENERATED_TEACHING_SUBJECT_PREFIX = 'SUBJ-GEN-';
 const GENERATED_CLASS_SESSION_PREFIX = 'SESSION-GEN-';
 const GENERATED_TEACHING_ATTENDANCE_PREFIX = 'TATT-GEN-';
+
+interface WeeklyClassSlot {
+  days: number[]; // 0 = Sunday ... 6 = Saturday
+  startHour: number; // local wall-clock time
+  startMinute: number;
+  durationMins: number;
+}
+
+/**
+ * Fixed weekly timetables for the named test teachers: 6-8 classes each, 1-3 hours long,
+ * Monday to Saturday (everyone has Saturday classes), with no overlaps. Each class gets its own subject (campuses with fewer
+ * subjects than classes repeat one in another section and room).
+ */
+const NAMED_TEACHER_SCHEDULES: Record<string, WeeklyClassSlot[]> = {
+  'teach.main.001@school.com': [
+    { days: [1, 3, 5], startHour: 8, startMinute: 0, durationMins: 60 },
+    { days: [1, 3, 5], startHour: 10, startMinute: 0, durationMins: 120 },
+    { days: [2, 4], startHour: 7, startMinute: 30, durationMins: 90 },
+    { days: [2, 4], startHour: 13, startMinute: 0, durationMins: 180 },
+    { days: [1, 3], startHour: 14, startMinute: 0, durationMins: 120 },
+    { days: [5], startHour: 13, startMinute: 0, durationMins: 180 },
+    { days: [2, 4], startHour: 17, startMinute: 0, durationMins: 60 },
+    { days: [6], startHour: 8, startMinute: 0, durationMins: 180 },
+  ],
+  'teach.main.002@school.com': [
+    { days: [1, 3], startHour: 9, startMinute: 0, durationMins: 90 },
+    { days: [2, 4], startHour: 10, startMinute: 0, durationMins: 120 },
+    { days: [1, 3, 5], startHour: 13, startMinute: 0, durationMins: 60 },
+    { days: [2, 4], startHour: 15, startMinute: 0, durationMins: 150 },
+    { days: [5], startHour: 8, startMinute: 0, durationMins: 180 },
+    { days: [1, 3], startHour: 16, startMinute: 0, durationMins: 180 },
+    { days: [6], startHour: 9, startMinute: 0, durationMins: 120 },
+    { days: [6], startHour: 13, startMinute: 0, durationMins: 60 },
+  ],
+  'teach.basak.001@school.com': [
+    { days: [1, 3, 5], startHour: 7, startMinute: 30, durationMins: 60 },
+    { days: [2, 4], startHour: 8, startMinute: 0, durationMins: 90 },
+    { days: [1, 3, 5], startHour: 9, startMinute: 0, durationMins: 90 },
+    { days: [2, 4], startHour: 10, startMinute: 30, durationMins: 120 },
+    { days: [1, 3], startHour: 13, startMinute: 0, durationMins: 120 },
+    { days: [2, 4], startHour: 14, startMinute: 0, durationMins: 60 },
+    { days: [6], startHour: 8, startMinute: 0, durationMins: 180 },
+    { days: [1, 3], startHour: 16, startMinute: 0, durationMins: 60 },
+  ],
+  'teach.basak.002@school.com': [
+    { days: [2, 4], startHour: 7, startMinute: 30, durationMins: 180 },
+    { days: [1, 3, 5], startHour: 10, startMinute: 0, durationMins: 60 },
+    { days: [1, 3], startHour: 11, startMinute: 0, durationMins: 120 },
+    { days: [2, 4], startHour: 13, startMinute: 0, durationMins: 90 },
+    { days: [5], startHour: 14, startMinute: 0, durationMins: 120 },
+    { days: [1, 3], startHour: 15, startMinute: 0, durationMins: 180 },
+    { days: [6], startHour: 7, startMinute: 30, durationMins: 120 },
+  ],
+  'teach.quad.001@school.com': [
+    { days: [1, 3, 5], startHour: 8, startMinute: 0, durationMins: 120 },
+    { days: [2, 4], startHour: 9, startMinute: 0, durationMins: 60 },
+    { days: [2, 4], startHour: 10, startMinute: 30, durationMins: 180 },
+    { days: [1, 3, 5], startHour: 11, startMinute: 0, durationMins: 60 },
+    { days: [1, 3], startHour: 13, startMinute: 0, durationMins: 150 },
+    { days: [2, 4], startHour: 15, startMinute: 0, durationMins: 120 },
+    { days: [5], startHour: 14, startMinute: 0, durationMins: 60 },
+    { days: [6], startHour: 10, startMinute: 0, durationMins: 180 },
+  ],
+  'teach.quad.002@school.com': [
+    { days: [1, 3], startHour: 7, startMinute: 30, durationMins: 120 },
+    { days: [2, 4], startHour: 8, startMinute: 0, durationMins: 60 },
+    { days: [6], startHour: 8, startMinute: 0, durationMins: 180 },
+    { days: [1, 3], startHour: 10, startMinute: 0, durationMins: 90 },
+    { days: [2, 4], startHour: 9, startMinute: 30, durationMins: 150 },
+    { days: [1, 3, 5], startHour: 13, startMinute: 0, durationMins: 120 },
+    { days: [2, 4], startHour: 14, startMinute: 0, durationMins: 180 },
+    { days: [1, 3], startHour: 16, startMinute: 0, durationMins: 120 },
+  ],
+};
 const DAILY_PRESENT_COUNTS = [140, 130, 120, 136, 124, 110, 120];
 const DAILY_ABSENT_COUNTS = [100, 110, 120, 104, 116, 130, 120];
 const DAILY_LATE_COUNTS = [100, 60, 56, 64, 68, 80, 90];
@@ -1809,8 +1886,8 @@ const run = async (): Promise<void> => {
         schoolId: 'SCH-ENG',
         departmentId: 'DEPT-CS',
         sessionDate: CURRENT_DATE,
-        startsAt: new Date(CURRENT_DATE.getTime() + 8 * 60 * 60 * 1000),
-        endsAt: new Date(CURRENT_DATE.getTime() + 9 * 60 * 60 * 1000 + 30 * 60 * 1000),
+        startsAt: localTimeOn(CURRENT_DATE, 8),
+        endsAt: localTimeOn(CURRENT_DATE, 9, 30),
         room: 'Room A-101',
       },
       {
@@ -1819,8 +1896,8 @@ const run = async (): Promise<void> => {
         schoolId: 'SCH-ENG',
         departmentId: 'DEPT-CS',
         sessionDate: NEXT_DATE,
-        startsAt: new Date(NEXT_DATE.getTime() + 10 * 60 * 60 * 1000),
-        endsAt: new Date(NEXT_DATE.getTime() + 11 * 60 * 60 * 1000 + 30 * 60 * 1000),
+        startsAt: localTimeOn(NEXT_DATE, 10),
+        endsAt: localTimeOn(NEXT_DATE, 11, 30),
         room: 'Room B-204',
       },
     ],
@@ -1858,8 +1935,8 @@ const run = async (): Promise<void> => {
         departmentId: 'DEPT-MAIN-REG',
         attendanceDate: CURRENT_DATE,
         status: 'LATE',
-        checkInTime: new Date(CURRENT_DATE.getTime() + 9 * 60 * 60 * 1000 + 12 * 60 * 1000),
-        checkOutTime: new Date(CURRENT_DATE.getTime() + 17 * 60 * 60 * 1000 + 5 * 60 * 1000),
+        checkInTime: localTimeOn(CURRENT_DATE, 9, 12),
+        checkOutTime: localTimeOn(CURRENT_DATE, 17, 5),
         remarks: 'Traffic delay',
         minutesLate: 12,
       },
@@ -1870,8 +1947,8 @@ const run = async (): Promise<void> => {
         departmentId: 'DEPT-MAIN-REG',
         attendanceDate: NEXT_DATE,
         status: 'PRESENT',
-        checkInTime: new Date(NEXT_DATE.getTime() + 8 * 60 * 60 * 1000 + 55 * 60 * 1000),
-        checkOutTime: new Date(NEXT_DATE.getTime() + 17 * 60 * 60 * 1000 + 2 * 60 * 1000),
+        checkInTime: localTimeOn(NEXT_DATE, 8, 55),
+        checkOutTime: localTimeOn(NEXT_DATE, 17, 2),
         minutesLate: null,
       },
       {
@@ -1881,8 +1958,8 @@ const run = async (): Promise<void> => {
         departmentId: 'DEPT-NORTH-OPS',
         attendanceDate: CURRENT_DATE,
         status: 'PRESENT',
-        checkInTime: new Date(CURRENT_DATE.getTime() + 8 * 60 * 60 * 1000 + 55 * 60 * 1000),
-        checkOutTime: new Date(CURRENT_DATE.getTime() + 17 * 60 * 60 * 1000 + 5 * 60 * 1000),
+        checkInTime: localTimeOn(CURRENT_DATE, 8, 55),
+        checkOutTime: localTimeOn(CURRENT_DATE, 17, 5),
         minutesLate: null,
       },
       {
@@ -1892,8 +1969,8 @@ const run = async (): Promise<void> => {
         departmentId: 'DEPT-NORTH-OPS',
         attendanceDate: NEXT_DATE,
         status: 'LATE',
-        checkInTime: new Date(NEXT_DATE.getTime() + 9 * 60 * 60 * 1000 + 18 * 60 * 1000),
-        checkOutTime: new Date(NEXT_DATE.getTime() + 17 * 60 * 60 * 1000 + 10 * 60 * 1000),
+        checkInTime: localTimeOn(NEXT_DATE, 9, 18),
+        checkOutTime: localTimeOn(NEXT_DATE, 17, 10),
         remarks: 'Traffic delay',
         minutesLate: 18,
       },
@@ -1904,8 +1981,8 @@ const run = async (): Promise<void> => {
         departmentId: 'DEPT-BASAK-OPS',
         attendanceDate: CURRENT_DATE,
         status: 'LATE',
-        checkInTime: new Date(CURRENT_DATE.getTime() + 9 * 60 * 60 * 1000 + 20 * 60 * 1000),
-        checkOutTime: new Date(CURRENT_DATE.getTime() + 17 * 60 * 60 * 1000 + 15 * 60 * 1000),
+        checkInTime: localTimeOn(CURRENT_DATE, 9, 20),
+        checkOutTime: localTimeOn(CURRENT_DATE, 17, 15),
         remarks: 'Route delay',
         minutesLate: 20,
       },
@@ -1916,8 +1993,8 @@ const run = async (): Promise<void> => {
         departmentId: 'DEPT-BASAK-OPS',
         attendanceDate: NEXT_DATE,
         status: 'PRESENT',
-        checkInTime: new Date(NEXT_DATE.getTime() + 8 * 60 * 60 * 1000 + 50 * 60 * 1000),
-        checkOutTime: new Date(NEXT_DATE.getTime() + 17 * 60 * 60 * 1000 + 5 * 60 * 1000),
+        checkInTime: localTimeOn(NEXT_DATE, 8, 50),
+        checkOutTime: localTimeOn(NEXT_DATE, 17, 5),
         minutesLate: null,
       },
       {
@@ -1927,8 +2004,8 @@ const run = async (): Promise<void> => {
         departmentId: 'DEPT-QUAD-ADM',
         attendanceDate: CURRENT_DATE,
         status: 'LATE',
-        checkInTime: new Date(CURRENT_DATE.getTime() + 9 * 60 * 60 * 1000 + 10 * 60 * 1000),
-        checkOutTime: new Date(CURRENT_DATE.getTime() + 17 * 60 * 60 * 1000 + 12 * 60 * 1000),
+        checkInTime: localTimeOn(CURRENT_DATE, 9, 10),
+        checkOutTime: localTimeOn(CURRENT_DATE, 17, 12),
         remarks: 'Transit delay',
         minutesLate: 10,
       },
@@ -1939,8 +2016,8 @@ const run = async (): Promise<void> => {
         departmentId: 'DEPT-QUAD-ADM',
         attendanceDate: NEXT_DATE,
         status: 'PRESENT',
-        checkInTime: new Date(NEXT_DATE.getTime() + 8 * 60 * 60 * 1000 + 58 * 60 * 1000),
-        checkOutTime: new Date(NEXT_DATE.getTime() + 17 * 60 * 60 * 1000 + 3 * 60 * 1000),
+        checkInTime: localTimeOn(NEXT_DATE, 8, 58),
+        checkOutTime: localTimeOn(NEXT_DATE, 17, 3),
         minutesLate: null,
       },
     ],
@@ -2001,6 +2078,16 @@ const run = async (): Promise<void> => {
     startsOn: Date;
   }> = [];
 
+  const namedTeachers = await prisma.user.findMany({
+    where: { email: { in: Object.keys(NAMED_TEACHER_SCHEDULES) } },
+    select: { userId: true, email: true },
+  });
+  const namedTeacherSchedules = new Map(
+    namedTeachers.map((teacher) => [teacher.userId, NAMED_TEACHER_SCHEDULES[teacher.email]]),
+  );
+  // The named teachers' classes, each with its subject; filled while creating their assignments.
+  const namedTeacherClasses: Array<WeeklyClassSlot & { employeeId: string; subjectId: string; schoolId: string; departmentId: string | null }> = [];
+
   for (const campus of campusConfigs) {
     const schoolId = campusSchoolMap.get(campus.campusId);
     const campusSubjects = subjectIdsByCampus.get(campus.campusId) ?? [];
@@ -2011,10 +2098,32 @@ const run = async (): Promise<void> => {
     }
 
     campusTeachers.forEach((teacher, index) => {
-      const primarySubjectId = campusSubjects[index % campusSubjects.length];
-      const secondarySubjectId = campusSubjects[(index + 1) % campusSubjects.length];
       const fallbackDepartmentId = campus.teachingDepartmentIds[index % campus.teachingDepartmentIds.length] ?? null;
       const departmentId = teacher.departmentId ?? fallbackDepartmentId;
+
+      const namedSlots = namedTeacherSchedules.get(teacher.userId);
+      if (namedSlots) {
+        const subjectIds = new Set<string>();
+        namedSlots.forEach((slot, slotIndex) => {
+          const subjectId = campusSubjects[(index + slotIndex) % campusSubjects.length];
+          subjectIds.add(subjectId);
+          namedTeacherClasses.push({ ...slot, employeeId: teacher.userId, subjectId, schoolId, departmentId });
+        });
+        subjectIds.forEach((subjectId) => {
+          generatedTeachingAssignments.push({
+            assignmentId: `ASSIGN-GEN-${campus.code}-${teacher.userId}-${subjectId}`,
+            employeeId: teacher.userId,
+            subjectId,
+            schoolId,
+            departmentId,
+            startsOn: CURRENT_SCHOOL_YEAR_START,
+          });
+        });
+        return;
+      }
+
+      const primarySubjectId = campusSubjects[index % campusSubjects.length];
+      const secondarySubjectId = campusSubjects[(index + 1) % campusSubjects.length];
 
       generatedTeachingAssignments.push({
         assignmentId: `ASSIGN-GEN-${campus.code}-${teacher.userId}-${primarySubjectId}`,
@@ -2069,32 +2178,32 @@ const run = async (): Promise<void> => {
     if (!schoolId || campusSubjects.length === 0 || campusTeachers.length === 0) {
       continue;
     }
-    const campusAssignments = generatedTeachingAssignments.filter((a) => a.schoolId === schoolId);
-    const assignmentSchedules = campusAssignments.map((assignment, idx) => {
-      const isMWF = idx % 2 === 0;
-      const startHour = 1 + ((idx * 7) % 12);
-      const durationMins = 60 * (1 + (idx % 3));
-      const room = `Room ${campus.code.toUpperCase()}-${(idx % 20) + 1}`;
-      return { ...assignment, isMWF, startHour, durationMins, room };
-    });
+    const campusAssignments = generatedTeachingAssignments.filter(
+      (a) => a.schoolId === schoolId && !namedTeacherSchedules.has(a.employeeId),
+    );
+    const assignmentSchedules = [
+      ...campusAssignments.map((assignment, idx) => ({
+        ...assignment,
+        // MWF or TTh classes of 1-3 hours, starting between 8 AM and 6 PM local time.
+        days: idx % 2 === 0 ? [1, 3, 5] : [2, 4],
+        startHour: 8 + ((idx * 7) % 11),
+        startMinute: 0,
+        durationMins: 60 * (1 + (idx % 3)),
+      })),
+      ...namedTeacherClasses.filter((namedClass) => namedClass.schoolId === schoolId),
+    ].map((schedule, idx) => ({ ...schedule, room: `Room ${campus.code.toUpperCase()}-${(idx % 20) + 1}` }));
 
     attendanceDates.forEach((attendanceDate, dayIndex) => {
-      const dayOfWeek = attendanceDate.getDay();
-      if (dayOfWeek === 0 || dayOfWeek === 6) return;
+      const dayOfWeek = attendanceDate.getUTCDay();
+      // No Sunday classes; only the named teachers' timetables include Saturday.
+      if (dayOfWeek === 0) return;
 
-      const isTodayMWF = dayOfWeek === 1 || dayOfWeek === 3 || dayOfWeek === 5;
-      const isTodayTTh = dayOfWeek === 2 || dayOfWeek === 4;
-
-      const todaysSchedules = assignmentSchedules.filter(
-        (s) => (s.isMWF && isTodayMWF) || (!s.isMWF && isTodayTTh),
-      );
+      const todaysSchedules = assignmentSchedules.filter((schedule) => schedule.days.includes(dayOfWeek));
 
       todaysSchedules.forEach((schedule, sessionIndex) => {
         const sessionId = `${GENERATED_CLASS_SESSION_PREFIX}${campus.code}-${dayIndex}-${sessionIndex}`;
-        const startsAt = new Date(attendanceDate.getTime() + schedule.startHour * 60 * 60 * 1000);
-        const endsAt = new Date(
-          attendanceDate.getTime() + schedule.startHour * 60 * 60 * 1000 + schedule.durationMins * 60 * 1000,
-        );
+        const startsAt = localTimeOn(attendanceDate, schedule.startHour, schedule.startMinute);
+        const endsAt = localTimeOn(attendanceDate, schedule.startHour, schedule.startMinute + schedule.durationMins);
 
         generatedClassSessions.push({
           classSessionId: sessionId,
@@ -2176,8 +2285,8 @@ const run = async (): Promise<void> => {
           departmentId: employee.departmentId,
           attendanceDate,
           status: isLate ? 'LATE' : 'PRESENT',
-          checkInTime: new Date(attendanceDate.getTime() + 8 * 60 * 60 * 1000 + checkInOffsetMinutes * 60 * 1000),
-          checkOutTime: new Date(attendanceDate.getTime() + 17 * 60 * 60 * 1000 + (index % 10) * 60 * 1000),
+          checkInTime: localTimeOn(attendanceDate, 8, checkInOffsetMinutes),
+          checkOutTime: localTimeOn(attendanceDate, 17, index % 10),
           remarks: isLate ? 'Delayed arrival' : null,
           minutesLate,
         });

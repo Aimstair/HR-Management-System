@@ -225,7 +225,12 @@ const AdminMemo: React.FC = () => {
         ))}
       </div>
 
-      <MemoDetailDialog open={Boolean(selectedMemo)} memo={selectedMemo} onClose={() => setSelectedMemo(null)} />
+      <MemoDetailDialog
+        open={Boolean(selectedMemo)}
+        memo={selectedMemo}
+        onClose={() => setSelectedMemo(null)}
+        showAcknowledgementList
+      />
 
       <MemoCreateDialog
         open={isCreateOpen}
